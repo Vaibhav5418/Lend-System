@@ -37,6 +37,7 @@ export async function query(text, params) {
   const start = performance.now();
   try {
     const res = await pool.query(text, params);
+    isConnected = true;
     const duration = (performance.now() - start).toFixed(1);
     const cleanText = text.replace(/\s+/g, ' ').trim().slice(0, 120);
 
@@ -86,6 +87,23 @@ export async function checkConnection() {
     isConnected = false;
     return false;
   }
+}
+
+let pendingConnection = null;
+
+/**
+ * Lazily verify PostgreSQL connectivity once per container/process.
+ * Safe for concurrent requests on serverless cold starts.
+ * @returns {Promise<boolean>}
+ */
+export async function ensureConnection() {
+  if (isConnected) return true;
+  if (!pendingConnection) {
+    pendingConnection = checkConnection().finally(() => {
+      pendingConnection = null;
+    });
+  }
+  return pendingConnection;
 }
 
 /**

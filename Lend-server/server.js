@@ -16,7 +16,7 @@ import { authMiddleware } from './src/middleware/auth.js';
 import { requestLogger } from './src/middleware/logger.js';
 import { cacheService } from './src/services/cacheService.js';
 
-import { checkConnection, closePool } from './src/db/index.js';
+import { checkConnection, ensureConnection, isDbConnected, closePool } from './src/db/index.js';
 import { initializeDatabase } from './src/db/migrate.js';
 import { sanitizeLog } from './src/utils/security.js';
 
@@ -29,6 +29,9 @@ app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ limit: '2mb', extended: true }));
 const allowedOrigins = [
   process.env.FRONTEND_ORIGIN,
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+  process.env.VERCEL_BRANCH_URL ? `https://${process.env.VERCEL_BRANCH_URL}` : null,
+  process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : null,
   'https://lend-project-zeta.vercel.app',
   'https://lend-project-git-main-vaibhav-sonis-projects-830e28a2.vercel.app',
   'https://lend-project-d64ytwfj9-vaibhav-sonis-projects-830e28a2.vercel.app',
@@ -37,6 +40,14 @@ const allowedOrigins = [
 ].filter(Boolean);
 app.use(cors({ origin: allowedOrigins.length ? allowedOrigins : true, credentials: true }));
 app.use(requestLogger);
+
+// Ensure PostgreSQL connection status is initialized lazily in serverless runtimes (Vercel / vercel dev)
+app.use(async (req, _res, next) => {
+  if (req.path !== '/api/health' && !isDbConnected() && (process.env.DATABASE_URL || process.env.DB_URI)) {
+    await ensureConnection();
+  }
+  next();
+});
 
 app.use('/api/auth', authRoutes);
 app.get('/api/health', (_, res) => res.json({ ok: true }));
@@ -116,4 +127,8 @@ async function run() {
   process.on('SIGINT', () => handleShutdown('SIGINT'));
 }
 
-run().catch(console.error);
+if (!process.env.VERCEL) {
+  run().catch(console.error);
+}
+
+export default app;
